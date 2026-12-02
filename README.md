@@ -35,16 +35,22 @@ Change a variable with `#var MCPServer.Port 9000`, then reload the plugin; the l
 
 | Tool | Arguments | Description |
 |---|---|---|
-| `read_game_text` | `sinceId` (int, default 0), `maxLines` (int, default 100), `source` (`text`, `xml`, `all`; default `text`) | Returns buffered lines as `[id] text`, ending with `lastId=N`. Pass `lastId` as `sinceId` to poll for new output. |
-| `send_command` | `command` (string, required) | Sends a command to the game as if typed. |
-| `clear_game_text` | none | Clears the buffer. |
-| `get_variable` | `name` (string, required) | Returns a Genie variable's value. |
+| `read_game_text` | `sinceId` (int, default 0), `maxLines` (int, 1-2000, default: no limit), `source` (`text`, `xml`, `all`; default `text`), `window` (string, default `main`), `includeAllWindows` (bool, default false), `waitForPrompt` (bool, default false), `timeoutMs` (int, max 60000) | Returns buffered lines as `[id] text` (`all` adds `(source:window)`), ending with `lastId=N`. If earlier lines were dropped, adds `truncated=true firstId=N`. Pass `lastId` as `sinceId` to poll for new output. With `waitForPrompt: true`, waits up to `timeoutMs` (default 5000) for a settled prompt after `sinceId` and adds `promptReceived=true/false`. Without it, `timeoutMs` (default 0) waits for any new line after `sinceId`. |
+| `send_command` | `command` (string, required), `waitForReply` (bool, default true), `timeoutMs` (int, default 5000, max 60000), `waitForRoundtime` (bool, default false; waits for roundtime to reach 0 before sending), `source`, `window` (string, default `main`), `includeAllWindows` (bool, default false) | Sends a command as if typed. Sends are serialized, so concurrent calls each get their own reply. By default waits for a settled prompt (`>`, `R>`, or an XML `<prompt>` tag that stays the newest line for about 300 ms) and returns the reply lines, `promptReceived=true/false`, and `lastId=N`. If the timeout passes first, returns what was received. With `waitForReply: false`, returns `Sent: <command>` immediately. |
+| `list_items` | `command` (string, required), `timeoutMs` (int, default 5000) | Sends an inventory command such as `INV CLOTHS FULL`, waits for a settled prompt, and returns `{"items":[{"id","container","name"}],"promptReceived","lastId"}` parsed from the XML feed. Only container listings have item tags; worn-item lists from `INV` return no items. Serialized with other sends. |
+| `get_status` | none | Returns `{"roundtime":N,"ready":bool,"lastId":N}`. `roundtime` is the seconds remaining; `ready` is true when it is 0. This is the preferred roundtime source. |
+| `get_variable` | `name` (string, required) | Returns a Genie variable's value, using the name without `$`. Hand variables: `lefthand`, `righthand`, `lefthandnoun`, `lefthandid`, `righthandnoun`, `righthandid`. An empty `lefthand`/`righthand` returns `Empty`; the noun and ID variables return an empty string. `MCPServer.roundtime` returns the same seconds as `get_status`. |
+| `clear_game_text` | none | Clears the buffer. Not needed for normal use; poll with `sinceId` instead. |
+
+Invalid argument types return JSON-RPC error `-32602`. Out-of-range `maxLines` and `timeoutMs` values are clamped.
 
 Supported MCP methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications are accepted (HTTP 202) and batches are supported.
 
 ## Behavior notes
 
-- Game text (`ParseText`) and XML (`ParseXML`) are buffered in memory, up to the latest 2000 lines.
+- Game text (`ParseText`) and XML (`ParseXML`) are buffered in memory, up to the latest 2000 lines. Text lines record the game window they came from; the main window is `main` (unnamed text), and stream windows use their stream name (for example `logons`). The `window` filter applies to text lines only; XML lines are not filtered by window. `window` defaults to `main`; use `includeAllWindows: true` to see every window.
+- `send_command` and `list_items` share one gate, so commands run one at a time and each reply is read from its own baseline. This adds about 300 ms per command because the prompt must stay the newest line for that long before it counts as settled.
+- Roundtime comes from the XML `<roundTime value='N'/>` tag. The server clock comes from `<prompt time='N'/>`, so local clock skew doesn't affect the countdown.
 - Buffering stops when the plugin is disabled.
 - There is no authentication. Keep the host on `localhost` unless you trust the network, since `send_command` can control your character.
 
