@@ -20,8 +20,6 @@ public class McpServerPlugin : IPlugin
     private const string RoundtimeVariable = "MCPServer.roundtime";
     private const int ReplySettleMs = 300;
 
-    private static readonly Regex RoundTimeRegex = new(@"<roundTime value=['""](\d+)['""]", RegexOptions.Compiled);
-    private static readonly Regex PromptTimeRegex = new(@"<prompt time=['""](\d+)['""]", RegexOptions.Compiled);
     private static readonly Regex ItemRegex = new(@"<d cmd=['""]get #(\d+) in #(\d+)['""]>([^<]*)</d>", RegexOptions.Compiled);
     private static readonly Regex TextPromptRegex = new(@"^R?>$", RegexOptions.Compiled);
 
@@ -34,8 +32,7 @@ public class McpServerPlugin : IPlugin
     private readonly List<GameLine> _buffer = new();
     private long _nextId = 1;
     private long _lastPromptId;
-    private long? _roundtimeEnd;        // Unix seconds when roundtime ends (server clock)
-    private long _serverClockOffset;    // server clock minus local Unix time, from <prompt time>
+    private long _roundtimeEndTicks;    // Environment.TickCount64 when roundtime ends
     private readonly SemaphoreSlim _commandGate = new(1, 1); // one command in flight at a time
 
     public string Name => "MCP Server";
@@ -66,7 +63,18 @@ public class McpServerPlugin : IPlugin
         _host?.EchoText($"MCP Server listening at {Endpoint()}");
     }
 
-    public void VariableChanged(string Variable) { }
+    public void VariableChanged(string Variable)
+    {
+        if (!_enabled || Variable != "roundtime") return;
+        // Genie sets $roundtime on every prompt, already corrected for server clock skew.
+        var value = _host?.get_Variable("roundtime");
+        lock (_lock)
+        {
+            _roundtimeEndTicks = int.TryParse(value, out var rt) && rt > 0
+                ? Environment.TickCount64 + rt * 1000L
+                : 0;
+        }
+    }
 
     public string ParseInput(string Text) => Text;
 
@@ -83,7 +91,6 @@ public class McpServerPlugin : IPlugin
         var xml = XML.TrimEnd('\r', '\n');
         lock (_lock)
         {
-            UpdateStatus(xml);
             AddLineLocked("xml", null, xml, xml.Contains("<prompt", StringComparison.Ordinal));
         }
     }
@@ -115,25 +122,11 @@ public class McpServerPlugin : IPlugin
     }
 
     // Caller must hold _lock.
-    private void UpdateStatus(string xml)
-    {
-        var roundTime = RoundTimeRegex.Match(xml);
-        if (roundTime.Success && long.TryParse(roundTime.Groups[1].Value, out var end))
-            _roundtimeEnd = end;
-
-        var promptTime = PromptTimeRegex.Match(xml);
-        if (promptTime.Success && long.TryParse(promptTime.Groups[1].Value, out var serverNow))
-            _serverClockOffset = serverNow - LocalUnixTime();
-    }
-
-    // Caller must hold _lock.
     private long RoundtimeRemaining()
     {
-        if (_roundtimeEnd is not long end) return 0;
-        return Math.Max(0, end - (LocalUnixTime() + _serverClockOffset));
+        var remainingMs = _roundtimeEndTicks - Environment.TickCount64;
+        return remainingMs <= 0 ? 0 : (remainingMs + 999) / 1000;
     }
-
-    private static long LocalUnixTime() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
     // Caller must hold _lock. Returns matching lines after sinceId (the newest maxLines if set),
     // whether earlier lines were dropped, and the id of the first line returned.

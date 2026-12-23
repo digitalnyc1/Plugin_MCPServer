@@ -50,7 +50,7 @@ Supported MCP methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notific
 
 - Game text (`ParseText`) and XML (`ParseXML`) are buffered in memory, up to the latest 2000 lines. Text lines record the game window they came from; the main window is `main` (unnamed text), and stream windows use their stream name (for example `logons`). The `window` filter applies to text lines only; XML lines are not filtered by window. `window` defaults to `main`; use `includeAllWindows: true` to see every window.
 - `send_command` and `list_items` share one gate, so commands run one at a time and each reply is read from its own baseline. This adds about 300 ms per command because the prompt must stay the newest line for that long before it counts as settled.
-- Roundtime comes from the XML `<roundTime value='N'/>` tag. The server clock comes from `<prompt time='N'/>`, so local clock skew doesn't affect the countdown.
+- Roundtime comes from Genie's `$roundtime` variable, which Genie updates on each prompt. It's already corrected for server clock skew and includes Genie's `RoundTimeOffset` setting.
 - Buffering stops when the plugin is disabled.
 - There is no authentication. Keep the host on `localhost` unless you trust the network, since `send_command` can control your character.
 
