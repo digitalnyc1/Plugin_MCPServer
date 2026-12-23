@@ -15,7 +15,7 @@ The server speaks JSON-RPC 2.0 over HTTP POST (protocol version `2025-03-26`) an
 2. Copy the output `MCPServer.dll` to Genie's `Plugins` folder.
 3. Start Genie and load the plugin. It starts the server on load and echoes the listening address.
 
-Use the plugin's `Show` action to echo the current endpoint again.
+Type `/mcpserver`, or use the plugin's `Show` action, to check whether the server is running and echo the address it's listening on.
 
 ## Configuration
 
@@ -29,7 +29,7 @@ On first load the plugin sets these Genie variables if they are empty:
 
 Endpoint: `http://{Host}:{Port}/{Endpoint}/`, e.g. `http://localhost:8765/mcp/`.
 
-Change a variable with `#var MCPServer.Port 9000`, then reload the plugin; the listener is only bound at startup.
+The listener is bound only at startup. To change it, set a variable (for example `#var MCPServer.Port 9000`), then type `/mcpserver restart` or reload the plugin.
 
 ## Tools
 
@@ -51,7 +51,7 @@ Supported MCP methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notific
 - Game text (`ParseText`) and XML (`ParseXML`) are buffered in memory, up to the latest 2000 lines. Text lines record the game window they came from; the main window is `main` (unnamed text), and stream windows use their stream name (for example `logons`). The `window` filter applies to text lines only; XML lines are not filtered by window. `window` defaults to `main`; use `includeAllWindows: true` to see every window.
 - `send_command` and `list_items` share one gate, so commands run one at a time and each reply is read from its own baseline. This adds about 300 ms per command because the prompt must stay the newest line for that long before it counts as settled.
 - Roundtime comes from Genie's `$roundtime` variable, which Genie updates on each prompt. It's already corrected for server clock skew and includes Genie's `RoundTimeOffset` setting.
-- Buffering stops when the plugin is disabled.
+- Buffering stops when the plugin is disabled; the server keeps running. Unloading the plugin stops the server.
 - There is no authentication. Keep the host on `localhost` unless you trust the network, since `send_command` can control your character.
 
 ## Client configuration

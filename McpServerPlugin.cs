@@ -9,7 +9,7 @@ namespace Plugin_MCPServer;
 /// <summary>
 /// Genie4 plugin hosting a minimal MCP server (JSON-RPC over HTTP POST) that exposes game text and command sending.
 /// Endpoint: http://{MCPServer.Host}:{MCPServer.Port}/{MCPServer.Endpoint} (defaults: localhost, 8765, mcp).
-/// Use
+/// Type /mcpserver to show the endpoint, or /mcpserver restart to rebind after changing those variables.
 /// </summary>
 public class McpServerPlugin : IPlugin
 {
@@ -18,6 +18,7 @@ public class McpServerPlugin : IPlugin
     private const int DefaultTimeoutMs = 5000;
     private const int MaxTimeoutMs = 60000;
     private const string RoundtimeVariable = "MCPServer.roundtime";
+    private const string SlashCommand = "/mcpserver";
     private const int ReplySettleMs = 300;
 
     // Nested containers add a suffix after the container id, e.g. "get #1 in #2 in a watery portal".
@@ -26,6 +27,8 @@ public class McpServerPlugin : IPlugin
 
     private IHost? _host;
     private bool _enabled = true;
+
+    private readonly object _serverLock = new();
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
 
@@ -37,7 +40,7 @@ public class McpServerPlugin : IPlugin
     private readonly SemaphoreSlim _commandGate = new(1, 1); // one command in flight at a time
 
     public string Name => "MCP Server";
-    public string Version => "0.3";
+    public string Version => "1.1.0";
     public string Author => "Plugin_MCPServer";
     public string Description => "Runs an MCP server so AI clients can read DragonRealms game text and send commands.";
 
@@ -61,7 +64,11 @@ public class McpServerPlugin : IPlugin
 
     public void Show()
     {
-        _host?.EchoText($"MCP Server listening at {Endpoint()}");
+        // Report the bound prefix; the MCPServer variables may have changed since startup.
+        lock (_serverLock)
+            _host?.EchoText(_listener is { IsListening: true }
+                ? $"MCP Server listening at {_listener.Prefixes.First()}"
+                : "MCP Server is not running. Type /mcpserver restart to start it.");
     }
 
     public void VariableChanged(string Variable)
@@ -77,7 +84,24 @@ public class McpServerPlugin : IPlugin
         }
     }
 
-    public string ParseInput(string Text) => Text;
+    public string ParseInput(string Text)
+    {
+        var trimmed = Text.Trim();
+        if (!trimmed.StartsWith(SlashCommand, StringComparison.OrdinalIgnoreCase)) return Text;
+        if (trimmed.Length > SlashCommand.Length && !char.IsWhiteSpace(trimmed[SlashCommand.Length])) return Text;
+        var arg = trimmed[SlashCommand.Length..].Trim();
+
+        if (arg.Equals("restart", StringComparison.OrdinalIgnoreCase))
+        {
+            StopServer();
+            StartServer();
+        }
+        else
+        {
+            Show();
+        }
+        return ""; // Genie sends nothing to the game for empty input.
+    }
 
     public string ParseText(string Text, string Window)
     {
@@ -96,15 +120,7 @@ public class McpServerPlugin : IPlugin
         }
     }
 
-    public void ParentClosing()
-    {
-        try
-        {
-            _cts?.Cancel();
-            _listener?.Close();
-        }
-        catch { }
-    }
+    public void ParentClosing() => StopServer();
 
     private void AddLine(string source, string? window, string text, bool isPrompt)
     {
@@ -252,27 +268,52 @@ public class McpServerPlugin : IPlugin
 
     private void StartServer()
     {
-        try
+        lock (_serverLock)
         {
+            if (_listener != null) return;
+            var endpoint = Endpoint();
+            var listener = new HttpListener();
+            try
+            {
+                listener.Prefixes.Add(endpoint);
+                listener.Start();
+            }
+            catch (Exception ex)
+            {
+                listener.Close();
+                _host?.EchoText("MCP Server failed to start: " + ex.Message);
+                return;
+            }
+            _listener = listener;
             _cts = new CancellationTokenSource();
-            _listener = new HttpListener();
-            _listener.Prefixes.Add(Endpoint());
-            _listener.Start();
-            _host?.EchoText($"MCP Server started at {Endpoint()}");
-            _ = Task.Run(() => AcceptLoop(_cts.Token));
-        }
-        catch (Exception ex)
-        {
-            _host?.EchoText("MCP Server failed to start: " + ex.Message);
+            var token = _cts.Token;
+            _ = Task.Run(() => AcceptLoop(listener, token));
+            _host?.EchoText($"MCP Server started at {endpoint}");
         }
     }
 
-    private async Task AcceptLoop(CancellationToken ct)
+    private void StopServer()
     {
-        while (!ct.IsCancellationRequested && _listener is { IsListening: true })
+        lock (_serverLock)
+        {
+            try
+            {
+                _cts?.Cancel();
+                _listener?.Close();
+            }
+            catch { }
+            _cts?.Dispose();
+            _cts = null;
+            _listener = null;
+        }
+    }
+
+    private async Task AcceptLoop(HttpListener listener, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && listener.IsListening)
         {
             HttpListenerContext ctx;
-            try { ctx = await _listener.GetContextAsync(); }
+            try { ctx = await listener.GetContextAsync(); }
             catch { break; }
             _ = Task.Run(() => HandleRequest(ctx));
         }
