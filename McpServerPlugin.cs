@@ -39,7 +39,7 @@ public class McpServerPlugin : IPlugin
     private readonly SemaphoreSlim _commandGate = new(1, 1); // one command in flight at a time
 
     public string Name => "MCP Server";
-    public string Version => "0.2";
+    public string Version => "0.3";
     public string Author => "Plugin_MCPServer";
     public string Description => "Runs an MCP server so AI clients can read DragonRealms game text and send commands.";
 
@@ -417,7 +417,7 @@ public class McpServerPlugin : IPlugin
             },
             "command"),
         Tool("list_items",
-            "Send an inventory command (for example 'INV CLOTHS FULL') and return the items it lists as {id, container, name}.",
+            "Send an inventory command (for example 'INV LIST') and return the items it lists as {id, container, name}.",
             new JsonObject
             {
                 ["command"] = Prop("string", "The inventory command to send."),
