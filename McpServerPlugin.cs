@@ -20,7 +20,8 @@ public class McpServerPlugin : IPlugin
     private const string RoundtimeVariable = "MCPServer.roundtime";
     private const int ReplySettleMs = 300;
 
-    private static readonly Regex ItemRegex = new(@"<d cmd=['""]get #(\d+) in #(\d+)['""]>([^<]*)</d>", RegexOptions.Compiled);
+    // Nested containers add a suffix after the container id, e.g. "get #1 in #2 in a watery portal".
+    private static readonly Regex ItemRegex = new(@"<d cmd=['""]get #(\d+) in #(\d+)[^'""]*['""]>([^<]*)</d>", RegexOptions.Compiled);
     private static readonly Regex TextPromptRegex = new(@"^R?>$", RegexOptions.Compiled);
 
     private IHost? _host;
