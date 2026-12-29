@@ -23,17 +23,17 @@ On first load the plugin sets these Genie variables if they are empty:
 
 | Variable | Default | Description |
 |---|---|---|
-| `MCPServer.Host` | `localhost` | Host to bind. `0.0.0.0`, `*` or `+` bind all interfaces (may require admin rights/URL ACL on Windows). |
+| `MCPServer.Host` | `127.0.0.1` | Host to bind. `0.0.0.0`, `*` or `+` bind all interfaces (may require admin rights/URL ACL on Windows). |
 | `MCPServer.Port` | `8765` | Base TCP port. See [Multiple clients](#multiple-clients). |
 | `MCPServer.Endpoint` | `mcp` | URL path. |
 
-Endpoint: `http://{Host}:{Port}/{Endpoint}/`, e.g. `http://localhost:8765/mcp/`.
+Endpoint: `http://{Host}:{Port}/{Endpoint}/`, e.g. `http://127.0.0.1:8765/mcp/`.
 
 The listener is bound only at startup. To change it, set a variable (for example `#var MCPServer.Port 9000`), then type `/mcpserver restart` or reload the plugin.
 
 ### Multiple clients
 
-If the base port is in use, the server tries the next one, up to 10 ports in all (8765-8774 by default). The `MCPServer.Port` variable isn't changed. Type `/mcpserver` in each Genie window to see which port it got, and give your AI client one server entry per port.
+If the base port is in use, the server tries the next one, up to 10 ports in all (8765-8774 by default). The `MCPServer.Port` variable isn't changed. Type `/mcpserver` in each Genie window to see which port it got, and give your AI client one server entry per port. If `MCPServer.Host` is `localhost`, use `localhost` in the URL too; on Windows that server rejects `127.0.0.1` URLs.
 
 Ports go to whichever Genie starts first, so a character can get a different port next time or after `/mcpserver restart`.
 
@@ -58,7 +58,7 @@ Supported MCP methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notific
 - `send_command` and `list_items` share one gate, so commands run one at a time and each reply is read from its own baseline. This adds about 300 ms per command because the prompt must stay the newest line for that long before it counts as settled.
 - Roundtime comes from Genie's `$roundtime` variable, which Genie updates on each prompt. It's already corrected for server clock skew and includes Genie's `RoundTimeOffset` setting.
 - Buffering stops when the plugin is disabled; the server keeps running. Unloading the plugin stops the server.
-- There is no authentication. Keep the host on `localhost` unless you trust the network, since `send_command` can control your character.
+- There is no authentication. Keep the host on `127.0.0.1` unless you trust the network, since `send_command` can control your character.
 
 ## Client configuration
 
@@ -69,7 +69,7 @@ Visual Studio (`.mcp.json`) or VS Code (`.vscode/mcp.json`):
   "servers": {
 	"genie": {
 	  "type": "http",
-	  "url": "http://localhost:8765/mcp/"
+	  "url": "http://127.0.0.1:8765/mcp/"
 	}
   }
 }
@@ -82,5 +82,5 @@ With Genie running and connected, ask your AI client to "read the latest game te
 Or call the server directly:
 
 ```powershell
-Invoke-RestMethod -Uri http://localhost:8765/mcp/ -Method Post -ContentType application/json -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+Invoke-RestMethod -Uri http://127.0.0.1:8765/mcp/ -Method Post -ContentType application/json -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```

@@ -1,5 +1,6 @@
 using GeniePlugin.Interfaces;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -8,7 +9,7 @@ namespace Plugin_MCPServer;
 
 /// <summary>
 /// Genie4 plugin hosting a minimal MCP server (JSON-RPC over HTTP POST) that exposes game text and command sending.
-/// Endpoint: http://{MCPServer.Host}:{port}/{MCPServer.Endpoint} (defaults: localhost, mcp). The port is
+/// Endpoint: http://{MCPServer.Host}:{port}/{MCPServer.Endpoint} (defaults: 127.0.0.1, mcp). The port is
 /// MCPServer.Port (default 8765), or the next free one if that's in use.
 /// Type /mcpserver to show the endpoint, or /mcpserver restart to rebind after changing those variables.
 /// </summary>
@@ -58,7 +59,7 @@ public class McpServerPlugin : IPlugin
         if (string.IsNullOrEmpty(_host.get_Variable("MCPServer.Port")))
             _host.SendText("#var MCPServer.Port 8765");
         if (string.IsNullOrEmpty(_host.get_Variable("MCPServer.Host")))
-            _host.SendText("#var MCPServer.Host localhost");
+            _host.SendText("#var MCPServer.Host 127.0.0.1");
         if (string.IsNullOrEmpty(_host.get_Variable("MCPServer.Endpoint")))
             _host.SendText("#var MCPServer.Endpoint mcp");
         StartServer();
@@ -262,14 +263,21 @@ public class McpServerPlugin : IPlugin
     private string HostName()
     {
         var h = (_host?.get_Variable("MCPServer.Host") ?? "").Trim();
-        if (h.Length == 0) return "localhost";
+        if (h.Length == 0) return "127.0.0.1";
         return h is "0.0.0.0" or "*" or "+" ? "+" : h;
     }
 
     private string Endpoint(int port) => $"http://{HostName()}:{port}/{EndpointPath()}/";
 
-    // 183 = another HTTP listener has the URL, 32 = another program has the port.
-    private static bool IsPortInUse(Exception ex) => ex is HttpListenerException { ErrorCode: 32 or 183 };
+    // 183 = another HTTP listener has the URL, 32 = another program has the port. 5 (access denied) means
+    // another process has the port under a different host name (127.0.0.1 vs localhost), but only if the
+    // port is taken; otherwise it's a real permissions error.
+    private static bool IsPortInUse(Exception ex, int port) =>
+        ex is HttpListenerException { ErrorCode: var code } &&
+        (code is 32 or 183 || (code == 5 && IsListening(port)));
+
+    private static bool IsListening(int port) =>
+        IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(e => e.Port == port);
 
     private void StartServer()
     {
@@ -289,7 +297,7 @@ public class McpServerPlugin : IPlugin
                 catch (Exception ex)
                 {
                     listener.Close();
-                    if (IsPortInUse(ex) && port - basePort < MaxPortAttempts - 1 && port < IPEndPoint.MaxPort) continue;
+                    if (IsPortInUse(ex, port) && port - basePort < MaxPortAttempts - 1 && port < IPEndPoint.MaxPort) continue;
                     _host?.EchoText($"MCP Server failed to start (last tried {endpoint}): {ex.Message}");
                     return;
                 }
