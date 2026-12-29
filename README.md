@@ -24,12 +24,18 @@ On first load the plugin sets these Genie variables if they are empty:
 | Variable | Default | Description |
 |---|---|---|
 | `MCPServer.Host` | `localhost` | Host to bind. `0.0.0.0`, `*` or `+` bind all interfaces (may require admin rights/URL ACL on Windows). |
-| `MCPServer.Port` | `8765` | TCP port. |
+| `MCPServer.Port` | `8765` | Base TCP port. See [Multiple clients](#multiple-clients). |
 | `MCPServer.Endpoint` | `mcp` | URL path. |
 
 Endpoint: `http://{Host}:{Port}/{Endpoint}/`, e.g. `http://localhost:8765/mcp/`.
 
 The listener is bound only at startup. To change it, set a variable (for example `#var MCPServer.Port 9000`), then type `/mcpserver restart` or reload the plugin.
+
+### Multiple clients
+
+If the base port is in use, the server tries the next one, up to 10 ports in all (8765-8774 by default). The `MCPServer.Port` variable isn't changed. Type `/mcpserver` in each Genie window to see which port it got, and give your AI client one server entry per port.
+
+Ports go to whichever Genie starts first, so a character can get a different port next time or after `/mcpserver restart`.
 
 ## Tools
 

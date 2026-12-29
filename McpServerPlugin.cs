@@ -8,7 +8,8 @@ namespace Plugin_MCPServer;
 
 /// <summary>
 /// Genie4 plugin hosting a minimal MCP server (JSON-RPC over HTTP POST) that exposes game text and command sending.
-/// Endpoint: http://{MCPServer.Host}:{MCPServer.Port}/{MCPServer.Endpoint} (defaults: localhost, 8765, mcp).
+/// Endpoint: http://{MCPServer.Host}:{port}/{MCPServer.Endpoint} (defaults: localhost, mcp). The port is
+/// MCPServer.Port (default 8765), or the next free one if that's in use.
 /// Type /mcpserver to show the endpoint, or /mcpserver restart to rebind after changing those variables.
 /// </summary>
 public class McpServerPlugin : IPlugin
@@ -20,6 +21,7 @@ public class McpServerPlugin : IPlugin
     private const string RoundtimeVariable = "MCPServer.roundtime";
     private const string SlashCommand = "/mcpserver";
     private const int ReplySettleMs = 300;
+    private const int MaxPortAttempts = 10;
 
     // Nested containers add a suffix after the container id, e.g. "get #1 in #2 in a watery portal".
     private static readonly Regex ItemRegex = new(@"<d cmd=['""]get #(\d+) in #(\d+)[^'""]*['""]>([^<]*)</d>", RegexOptions.Compiled);
@@ -264,31 +266,40 @@ public class McpServerPlugin : IPlugin
         return h is "0.0.0.0" or "*" or "+" ? "+" : h;
     }
 
-    private string Endpoint() => $"http://{HostName()}:{Port()}/{EndpointPath()}/";
+    private string Endpoint(int port) => $"http://{HostName()}:{port}/{EndpointPath()}/";
+
+    // 183 = another HTTP listener has the URL, 32 = another program has the port.
+    private static bool IsPortInUse(Exception ex) => ex is HttpListenerException { ErrorCode: 32 or 183 };
 
     private void StartServer()
     {
         lock (_serverLock)
         {
             if (_listener != null) return;
-            var endpoint = Endpoint();
-            var listener = new HttpListener();
-            try
+            var basePort = Port();
+            for (var port = basePort; ; port++)
             {
-                listener.Prefixes.Add(endpoint);
-                listener.Start();
-            }
-            catch (Exception ex)
-            {
-                listener.Close();
-                _host?.EchoText("MCP Server failed to start: " + ex.Message);
+                var endpoint = Endpoint(port);
+                var listener = new HttpListener();
+                try
+                {
+                    listener.Prefixes.Add(endpoint);
+                    listener.Start();
+                }
+                catch (Exception ex)
+                {
+                    listener.Close();
+                    if (IsPortInUse(ex) && port - basePort < MaxPortAttempts - 1 && port < IPEndPoint.MaxPort) continue;
+                    _host?.EchoText($"MCP Server failed to start (last tried {endpoint}): {ex.Message}");
+                    return;
+                }
+                _listener = listener;
+                _cts = new CancellationTokenSource();
+                var token = _cts.Token;
+                _ = Task.Run(() => AcceptLoop(listener, token));
+                _host?.EchoText($"MCP Server started at {endpoint}");
                 return;
             }
-            _listener = listener;
-            _cts = new CancellationTokenSource();
-            var token = _cts.Token;
-            _ = Task.Run(() => AcceptLoop(listener, token));
-            _host?.EchoText($"MCP Server started at {endpoint}");
         }
     }
 
